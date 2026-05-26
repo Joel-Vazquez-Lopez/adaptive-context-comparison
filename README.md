@@ -1,106 +1,176 @@
-# Adaptive Memory Agent
+# Adaptive Context Comparison
 
-This project is for the AI-agent assignment.
+This project implements a small AI agent that uses Information Retrieval (IR) to control how much conversation memory is sent to a language model.
 
-It builds a small AI agent that uses Information Retrieval to improve context.
-
-The main idea:
+The main idea is simple:
 
 ```text
 Do not blindly send the whole conversation to the LLM.
-Retrieve the memory that is useful for the current question.
+Retrieve the memory that is useful for the current message.
 ```
 
-## Why This Matters
+The project compares different context-selection strategies and visualises the trade-off between answer quality, memory usage, and token cost.
 
-AI agents need context.
+## Motivation
 
-But too much context is expensive, slow, and noisy.
+AI agents need context to answer correctly. However, long conversations create a problem:
 
-Too little context can make the agent forget important old information.
+- Sending the full conversation history can be expensive, slow, and noisy.
+- Sending only the most recent messages can make the agent forget important older information.
+- Adaptive memory tries to select only the previous turns that are relevant to the current user message.
 
-This project compares:
+This project treats memory selection as an Information Retrieval problem: stored conversation turns are scored against the current user message, and the most relevant ones are selected as context.
 
-| Agent | Strategy |
+## Compared Memory Strategies
+
+| Strategy | Description |
 | --- | --- |
-| Full History Agent | Sends the whole conversation history. |
-| Recent History Agent | Sends only the latest turns. |
-| Adaptive Memory Agent | Retrieves the most relevant old turns. |
-| Safe Adaptive Memory Agent | Uses adaptive memory first, then expands if the answer looks weak. |
+| Full History | Sends the whole stored conversation memory to the LLM. |
+| Recent History | Sends only the latest conversation turns. |
+| Adaptive Memory | Retrieves the most relevant previous memory items using IR-style scoring. |
+| Safe Adaptive Memory | Uses adaptive memory first, then falls back to full memory if the answer looks weak. |
+
+The goal is not necessarily to beat full history in quality. Instead, the goal is to approach full-history performance while using fewer tokens.
 
 ## How It Works
 
-The pipeline is:
+The basic pipeline is:
 
 ```text
-user question
+user message
   -> stored conversation memory
   -> IR-style relevance scoring
-  -> selected useful memory
+  -> selected memory context
   -> LLM answer
-  -> token/latency/quality metrics
+  -> token / latency / quality comparison
 ```
 
-The Information Retrieval part is the context controller.
+The IR component acts as a context controller. It decides which memory items should enter the prompt instead of automatically sending the whole conversation.
 
-It scores each memory item against the current question and selects the most
-useful memory items.
+## Streamlit App
 
-## Demo Scenario
-
-The important project detail appears early in the conversation:
+The main interactive demo is:
 
 ```text
-The project should be framed as adaptive context allocation.
+streamlit_compare_app.py
 ```
 
-Then many unrelated turns happen.
+The app sends the same user message to the LLM twice, using two different memory strategies. It then displays both answers side by side, together with memory usage, selected memory IDs, token usage, generation time, and fallback behaviour.
 
-Later, the user asks:
+### 1. Selecting Memory Strategies
+
+![Method selection](docs/images/01-method-selection.png)
+
+The sidebar allows the user to choose two memory strategies to compare. In this example, the left method uses recent memory only, while the right method uses adaptive memory retrieval. This makes it possible to test whether retrieval-based memory can recover relevant older information better than a simple recent-history baseline.
+
+### 2. Choosing the Model and API Endpoint
+
+![Model and API settings](docs/images/02-model-api-settings.png)
+
+The app connects to an OpenAI-compatible API endpoint. The model, base URL, and API key can be configured from the sidebar, allowing the same memory strategies to be tested with different LLMs.
+
+The API key is entered locally and should never be committed to GitHub.
+
+### 3. Controlling Memory and Generation Parameters
+
+![Memory parameters](docs/images/03-memory-parameters.png)
+
+The user can control how many recent memory items are available to the recent-history baseline and how many retrieved memory items are available to the adaptive method. The same panel also controls temperature and maximum answer length.
+
+### 4. Comparing Answers Side by Side
+
+![Side-by-side comparison](docs/images/04-side-by-side-comparison.png)
+
+For each user message, the app sends the same message to the LLM twice:
+
+```text
+Method A:
+  user message + memory selected by strategy A
+
+Method B:
+  user message + memory selected by strategy B
+```
+
+The interface then compares the generated answers, selected memory, token usage, generation time, and fallback behaviour.
+
+## Example Demo Scenario
+
+A useful stress test is to put an important fact early in the conversation:
+
+```text
+My professor said the project should be framed as adaptive context allocation, not just chatbot memory.
+```
+
+Then continue with several unrelated messages. Later, ask:
 
 ```text
 What framing did my professor want for the project?
 ```
 
-The expected behavior:
+Expected behaviour:
 
 ```text
-Full History Agent:
-  remembers correctly, but uses the most tokens
+Full History:
+  should answer correctly, but uses the most tokens.
 
-Recent History Agent:
-  uses fewer tokens, but may forget the old detail
+Recent History:
+  may forget the old detail if it is no longer recent.
 
-Adaptive Memory Agent:
-  retrieves the old useful memory and answers with fewer tokens
+Adaptive Memory:
+  should retrieve the relevant old memory and answer with fewer tokens.
+
+Safe Adaptive Memory:
+  tries adaptive memory first, then falls back to full history if the answer looks weak.
 ```
 
-## Run A Free Dry Test
+## Installation
 
-Dry-run mode does not call an API.
+Create and activate a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+## Running the Streamlit App
+
+Set your API key locally:
+
+```bash
+export OPENAI_API_KEY="your_key_here"
+```
+
+Run the app:
+
+```bash
+python -m streamlit run streamlit_compare_app.py
+```
+
+Then open the local Streamlit URL shown in the terminal.
+
+## Running the Original Benchmark
+
+The original fixed comparison can be run with:
 
 ```bash
 python3 app.py --dry-run
 ```
 
-This creates:
+Dry-run mode does not call an API. It creates:
 
 ```text
 outputs/agent_results.csv
 outputs/agent_results.md
 ```
 
-## Run With Berget AI
-
-Berget uses an OpenAI-compatible API.
-
-Set your key locally:
-
-```bash
-export OPENAI_API_KEY="your_key_here"
-```
-
-Run with the cheapest useful model from the screenshots:
+To run with an OpenAI-compatible API endpoint:
 
 ```bash
 python3 app.py \
@@ -109,65 +179,20 @@ python3 app.py \
   --output-dir outputs/berget_llama_8b
 ```
 
-For a stronger final demo, use:
-
-```bash
-python3 app.py \
-  --model google/gemma-4-31b-it \
-  --base-url https://api.berget.ai/v1 \
-  --output-dir outputs/berget_gemma_31b
-```
-
-Or:
-
-```bash
-python3 app.py \
-  --model meta-llama/Llama-3.3-70B-Instruct \
-  --base-url https://api.berget.ai/v1 \
-  --output-dir outputs/berget_llama_70b
-```
-
-## Model Cost Notes
-
-From the screenshots:
-
-| Model | Input Price | Output Price | Use |
-| --- | ---: | ---: | --- |
-| Llama-3.1-8B-Instruct | 0.2 EUR/MT | 0.2 EUR/MT | Cheapest testing |
-| gemma-4-31B-it | 0.25 EUR/MT | 0.5 EUR/MT | Good final demo candidate |
-| Llama-3.3-70B-Instruct | 0.9 EUR/MT | 0.9 EUR/MT | Stronger final proof |
-| Kimi-K2.6 | 0.75 EUR/MT | 3.5 EUR/MT | More expensive output |
-
-`MT` means one million tokens.
-
-Recommended order:
-
-```text
-1. Dry run for free.
-2. Llama-3.1-8B for cheap API testing.
-3. gemma-4-31B-it for a stronger final demo.
-4. Llama-3.3-70B only if we want an extra strong result.
-```
-
-With 25 EUR credits, this demo should be safe because it is small.
-
-Do not run large dataset experiments on paid API until the small demo works.
-
-For the full budget strategy, see:
-
-```text
-API_BUDGET_PLAN.md
-```
-
 ## Files
 
 ```text
+streamlit_compare_app.py
+  main browser app for side-by-side comparison
+
+interactive_chat.py
+  terminal-based daily chat interface
+
 app.py
-  runs the comparison
+  original fixed benchmark runner
 
 memory.py
-  stores the demo conversation
-  selects full, recent, or adaptive memory
+  stores the demo conversation and memory-selection logic
 
 llm.py
   calls the LLM through an OpenAI-compatible API
@@ -186,11 +211,17 @@ agents/adaptive_memory_agent.py
 
 agents/safe_adaptive_memory_agent.py
   tries adaptive memory first and falls back if the answer looks weak
+
+docs/images/
+  screenshots used in the README walkthrough
+
+example_outputs/
+  example output files from dry runs
 ```
 
 ## Main Result To Report
 
-From our earlier local Mistral test:
+From an earlier local Mistral test:
 
 | Method | Tokens | Token Reduction | F1 | F1 Retained |
 | --- | ---: | ---: | ---: | ---: |
@@ -205,13 +236,13 @@ Adaptive memory used fewer tokens than recent-only memory,
 but achieved more than double the F1.
 ```
 
-## Report Claim
+This supports the idea that retrieval-based memory can preserve useful context while reducing unnecessary prompt growth.
 
-This project does not try to reproduce the full internal memory system of a
-production AI assistant.
+## Project Claim
 
-Instead, it implements a small transparent prototype of adaptive context
-management:
+This project does not try to reproduce the full internal memory system of a production AI assistant.
+
+Instead, it implements a small transparent prototype of adaptive context management:
 
 ```text
 select useful context
@@ -220,5 +251,4 @@ expand only when needed
 measure quality vs tokens
 ```
 
-This connects AI agents with Information Retrieval because the agent uses
-retrieval to decide which memory should enter the prompt.
+The project connects AI agents with Information Retrieval because the agent uses retrieval to decide which memory should enter the prompt.
